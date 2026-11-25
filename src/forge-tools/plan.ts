@@ -2,6 +2,7 @@ import { fromJsonSchema } from '@modelcontextprotocol/server'
 import type { CallToolRequestParams } from '@modelcontextprotocol/server'
 import { buildRequest, operation } from '../generated/forge-mcp/_/tool'
 import type { Tool } from '../generated/forge-mcp/_/tool'
+import { ANALYTICS_SQL_BINDING, isAnalyticsSqlQueryTemplate } from '../analytics-sql'
 import { permissionsOf } from './cloudflare'
 import { isolate } from '../lib/isolate'
 
@@ -72,6 +73,25 @@ export async function planCall(tool: Tool, given: Args, options: PlanOptions): P
     // An empty path parameter, or a value a query parameter or header can't be.
     return { kind: 'invalid', message: error instanceof Error ? error.message : String(error) }
   }
+  if (args.query && isAnalyticsSqlQueryTemplate(template)) {
+    let url: URL | undefined
+    for (const [key, value] of Object.entries(args.query)) {
+      if (!ANALYTICS_SQL_BINDING.test(key)) {
+        continue
+      }
+      if (request.method === 'POST' && request.headers['content-type'] !== 'text/plain') {
+        return {
+          kind: 'invalid',
+          message: 'URL bindings are for raw SQL; use body.params with JSON.'
+        }
+      }
+      url ??= new URL(request.url)
+      url.searchParams.set(key, String(value))
+    }
+    if (url) {
+      request = { ...request, url: url.href }
+    }
+  }
   const accountId = accountIdOf(args)
   const permissions = permissionsOf(tool)
   return {
@@ -116,18 +136,38 @@ async function invalidArguments(tool: Tool, args: Args): Promise<string | undefi
 function misplaced(tool: Tool, args: Args): Array<string> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- These fields follow the generated tool schema.
   const properties = (tool.inputSchema.properties ?? {}) as Readonly<
-    // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Generated property schemas may contain arbitrary JSON Schema keywords.
-    Record<string, { properties?: Readonly<Record<string, unknown>> }>
+    Record<
+      string,
+      {
+        // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Generated property schemas may contain arbitrary JSON Schema keywords.
+        properties?: Readonly<Record<string, unknown>>
+        // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Generated property schemas may contain arbitrary JSON Schema keywords.
+        patternProperties?: Readonly<Record<string, unknown>>
+      }
+    >
   >
   return Object.keys(args).flatMap((name) => {
     if (Object.hasOwn(properties, name)) {
       return []
     }
-    const place = ['path', 'query', 'headers'].find((key) =>
-      Object.hasOwn(properties[key]?.properties ?? {}, name)
+    const place = ['path', 'query', 'headers'].find(
+      (key) =>
+        Object.hasOwn(properties[key]?.properties ?? {}, name) ||
+        Object.keys(properties[key]?.patternProperties ?? {}).some((pattern) =>
+          matchesPattern(pattern, name)
+        )
     )
     return place ? [`${name} goes in ${place}: { "${place}": { "${name}": … } }.`] : []
   })
+}
+
+/** Whether `name` matches a JSON Schema `patternProperties` key; an invalid pattern matches nothing. */
+function matchesPattern(pattern: string, name: string): boolean {
+  try {
+    return new RegExp(pattern, 'u').test(name)
+  } catch {
+    return false
+  }
 }
 
 /** The path parameter `key` in `args`, if any. */

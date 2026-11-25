@@ -52,6 +52,7 @@ import type { CallPlan } from '../forge-tools/plan'
 import { FORGE_ACCOUNT_DISCOVERY_GUIDANCE, PERMISSIONS_EXTENSION } from '../forge-tools/policy'
 import { policyRefusalHint, subscriptionCreate } from '../policy-guards'
 import { DECLINED_HINT, askToConfirm, canConfirm, confirmationOf } from '../charge-confirmation'
+import { isAnalyticsSqlQueryTemplate } from '../analytics-sql'
 
 /** The generated tools an App's view writes with, which are never resent after a network error. */
 const APP_WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(
@@ -437,7 +438,7 @@ async function callForgeTool(
   if (body.kind === 'binary') {
     return { content: [binaryContent(body, plan.url)] }
   }
-  if (!structured || body.kind !== 'json') {
+  if (!structured || (body.kind !== 'json' && !isAnalyticsSqlQueryTemplate(plan.template))) {
     return toolResult
   }
   // The output schema describes the whole body, as the API sends it.

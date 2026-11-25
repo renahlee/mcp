@@ -1,6 +1,7 @@
 import type { JSONObject } from '@modelcontextprotocol/server'
 import { operation } from '../generated/forge-mcp/_/tool'
 import type { Tool } from '../generated/forge-mcp/_/tool'
+import { ANALYTICS_SQL_BINDING, isAnalyticsSqlQueryTemplate } from '../analytics-sql'
 import {
   ACCOUNT_OR_ZONE_ID_DESCRIPTION,
   FORGE_ACCOUNT_ID_DESCRIPTION,
@@ -30,6 +31,9 @@ const OPTIONAL_PATH_PARAMS: Readonly<Record<string, string>> = {
  * The tool's operation is kept, so calls build the same requests.
  */
 export function cloudflareTool(tool: Tool): Tool {
+  if (isAnalyticsSqlQueryTemplate(operation(tool).path)) {
+    tool = analyticsSqlTool(tool)
+  }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Forge emits this shape for the generated path schema.
   const path = tool.inputSchema.properties?.path as PathSchema | undefined
   const params = path?.properties
@@ -61,6 +65,47 @@ export function cloudflareTool(tool: Tool): Tool {
     ...(required.length > 0 && { required })
   }
   return { ...tool, inputSchema }
+}
+
+/** Analytics SQL binds placeholders through URL keys and can return rows as JSON or text. */
+function analyticsSqlTool(tool: Tool): Tool {
+  const get = operation(tool).method === 'GET'
+  const properties = tool.inputSchema.properties
+  const query = properties?.query
+  return {
+    ...tool,
+    annotations: { ...tool.annotations, readOnlyHint: true, idempotentHint: true },
+    outputSchema: sqlOutputSchema(tool.outputSchema),
+    inputSchema: {
+      ...tool.inputSchema,
+      properties: {
+        ...properties,
+        query: {
+          type: 'object',
+          additionalProperties: false,
+          ...(query && typeof query === 'object' && !Array.isArray(query) && query),
+          description: get
+            ? 'Use param_<name> or param_<number> to bind a placeholder, e.g. param_status for $status or param_1 for $1.'
+            : 'For raw SQL only: use param_<name> or param_<number> to bind a placeholder. For a JSON body, use body.params instead.',
+          patternProperties: {
+            [ANALYTICS_SQL_BINDING.source]: { type: ['string', 'number', 'boolean'] }
+          }
+        }
+      }
+    }
+  }
+}
+
+function sqlOutputSchema(schema: Tool['outputSchema']): Tool['outputSchema'] {
+  // Every generated query tool's schema is a root oneOf; leave any other shape alone.
+  if (!Array.isArray(schema?.oneOf)) {
+    return schema
+  }
+  const { oneOf, ...root } = schema
+  const variants: ReadonlyArray<unknown> = oneOf
+  // The generated JSON variants overlap: a response with statistics also matches { data, rows }.
+  // The root keeps $defs, so the variants' local references still resolve.
+  return { ...root, anyOf: [...variants, { type: 'string' }] }
 }
 
 /** The `path` argument of a generated tool: an object of its path parameters. */
