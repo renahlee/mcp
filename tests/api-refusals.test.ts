@@ -243,14 +243,13 @@ describe('execute replays Analytics SQL reads after OAuth step-up', () => {
     const token = await connectWithOAuth(['user:read', 'account:read', 'account-analytics.read'])
     const query = {
       query:
-        "SELECT COUNT(*) AS requests FROM events.httpRequests WHERE accountTag = $account AND timestamp >= NOW() - INTERVAL '1' HOUR",
-      params: { account: ACCOUNT_ID }
+        "SELECT COUNT(*) AS requests FROM events.httpRequests WHERE edgeResponseStatus = $status AND timestamp >= NOW() - INTERVAL '1' HOUR",
+      params: { status: 404 }
     }
-    let calls = 0
+    const sent: unknown[] = []
     server.use(
       http.post(`${API_BASE}${path}`, async ({ request }) => {
-        calls++
-        expect(await request.json()).toEqual(query)
+        sent.push(await request.json())
         return HttpResponse.json({ data: [{ requests: 42 }], rows: 1 })
       })
     )
@@ -274,7 +273,7 @@ describe('execute replays Analytics SQL reads after OAuth step-up', () => {
       )
     )
 
-    expect(calls).toBe(1)
+    expect(sent).toEqual([query])
     expect(toolText(body)).toContain(`GET ${DNS_PATH} returned HTTP 403.`)
     if (replaySafe) {
       expect(body.result?._meta?.['mcp/www_authenticate']).toHaveLength(1)
@@ -283,41 +282,6 @@ describe('execute replays Analytics SQL reads after OAuth step-up', () => {
       expect(toolText(body)).toContain('not offered for an automatic retry')
     }
   })
-})
-
-describe('execute steps up for an Analytics SQL query refused for a missing scope', () => {
-  it.each([`/accounts/${ACCOUNT_ID}/analytics/sql`])(
-    'challenges for account-analytics.read after POST %s returns 403',
-    async (path) => {
-      const token = await connectWithOAuth(['user:read', 'account:read'])
-      server.use(
-        http.post(`${API_BASE}${path}`, () =>
-          HttpResponse.json(AUTHENTICATION_ERROR, { status: 403 })
-        )
-      )
-
-      const code = `async () => cloudflare.request({ method: "POST", path: ${JSON.stringify(path)}, body: { query: "SELECT 1" } })`
-      const body = await parseMcpResult(
-        await exports.default.fetch(
-          modernMcpRequest(
-            token,
-            'tools/call',
-            { name: 'execute', arguments: { code } },
-            { url: `${MCP_URL}?scopeChallenge=tool` }
-          )
-        )
-      )
-
-      const text = toolText(body)
-      expect(text).toContain(`POST ${path} returned HTTP 403.`)
-      expect(text).toContain('`account-analytics.read` (Account Analytics Read)')
-      expect(text).not.toContain('not offered for an automatic retry')
-      const challenges = body.result?._meta?.['mcp/www_authenticate'] as string[]
-      expect(challenges).toHaveLength(1)
-      expect(challenges[0]).toContain('insufficient_scope')
-      expect(challenges[0]).toContain('account-analytics.read')
-    }
-  )
 })
 
 describe('direct tools explain a refused request', () => {

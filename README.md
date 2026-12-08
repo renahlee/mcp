@@ -204,6 +204,8 @@ execute({
 });
 ```
 
+For a GET, or a raw `text/plain` POST, bind placeholders with `param_<name>` or `param_<n>` entries in the request's `query` option, for example `query: { query: "SELECT … WHERE edgeResponseStatus = $status", param_status: 404 }`; JSON bodies use `params` instead.
+
 In direct mode, use `analytics_sql_accounts_introspection_get`, `analytics_sql_accounts_post` and `analytics_sql_accounts_get`. Each fills in the session's account when it has exactly one. For `analytics_sql_accounts_get` or a raw-text `analytics_sql_accounts_post`, put URL bindings such as `param_status` or `param_1` inside the `query` argument. JSON requests use `body.params` instead. Queries and dataset discovery require **Account Analytics Read**; individual datasets or fields may require additional permissions.
 
 ### GraphQL Analytics API

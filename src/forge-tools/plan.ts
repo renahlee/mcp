@@ -74,12 +74,15 @@ export async function planCall(tool: Tool, given: Args, options: PlanOptions): P
     return { kind: 'invalid', message: error instanceof Error ? error.message : String(error) }
   }
   if (args.query && isAnalyticsSqlQueryTemplate(template)) {
+    // JSON bodies carry their own params; URL bindings are only for raw SQL.
+    const contentType = request.headers['content-type']?.split(';', 1)[0]?.trim().toLowerCase()
+    const bindable = request.method !== 'POST' || contentType === 'text/plain'
     let url: URL | undefined
     for (const [key, value] of Object.entries(args.query)) {
       if (!ANALYTICS_SQL_BINDING.test(key)) {
         continue
       }
-      if (request.method === 'POST' && request.headers['content-type'] !== 'text/plain') {
+      if (!bindable) {
         return {
           kind: 'invalid',
           message: 'URL bindings are for raw SQL; use body.params with JSON.'
@@ -136,15 +139,7 @@ async function invalidArguments(tool: Tool, args: Args): Promise<string | undefi
 function misplaced(tool: Tool, args: Args): Array<string> {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- These fields follow the generated tool schema.
   const properties = (tool.inputSchema.properties ?? {}) as Readonly<
-    Record<
-      string,
-      {
-        // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Generated property schemas may contain arbitrary JSON Schema keywords.
-        properties?: Readonly<Record<string, unknown>>
-        // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Generated property schemas may contain arbitrary JSON Schema keywords.
-        patternProperties?: Readonly<Record<string, unknown>>
-      }
-    >
+    Record<string, { properties?: SchemaMap; patternProperties?: SchemaMap }>
   >
   return Object.keys(args).flatMap((name) => {
     if (Object.hasOwn(properties, name)) {
@@ -154,21 +149,16 @@ function misplaced(tool: Tool, args: Args): Array<string> {
       (key) =>
         Object.hasOwn(properties[key]?.properties ?? {}, name) ||
         Object.keys(properties[key]?.patternProperties ?? {}).some((pattern) =>
-          matchesPattern(pattern, name)
+          new RegExp(pattern, 'u').test(name)
         )
     )
     return place ? [`${name} goes in ${place}: { "${place}": { "${name}": … } }.`] : []
   })
 }
 
-/** Whether `name` matches a JSON Schema `patternProperties` key; an invalid pattern matches nothing. */
-function matchesPattern(pattern: string, name: string): boolean {
-  try {
-    return new RegExp(pattern, 'u').test(name)
-  } catch {
-    return false
-  }
-}
+/** Property schemas by name or pattern, as JSON Schema `properties` and `patternProperties` hold them. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- Generated property schemas may contain arbitrary JSON Schema keywords.
+type SchemaMap = Readonly<Record<string, unknown>>
 
 /** The path parameter `key` in `args`, if any. */
 // oxlint-disable-next-line quality/no-unknown-returns -- The caller narrows each path argument after looking it up by name.

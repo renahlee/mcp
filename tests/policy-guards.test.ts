@@ -295,6 +295,32 @@ describe('execute', () => {
     expect(sent).toBe(false)
   })
 
+  it.each([
+    ['GET', '/analytics/sql'],
+    ['POST', '/analytics/sql'],
+    ['GET', '/analytics/sql/introspection']
+  ])(
+    'refuses the account-less Analytics SQL route %s %s without sending it',
+    async (method, path) => {
+      let sent = false
+      server.use(
+        http.get(`${API_BASE}/accounts`, () =>
+          HttpResponse.json(cfAccountsSuccess([{ id: ACCOUNT_ID, name: 'Policy Test Account' }]))
+        ),
+        http.all(`${API_BASE}/analytics/sql*`, () => {
+          sent = true
+          return HttpResponse.json({ data: [], rows: 0 })
+        })
+      )
+      const body = method === 'POST' ? ', body: { query: "SELECT 1" }' : ''
+      const code = `async () => cloudflare.request({ method: ${JSON.stringify(method)}, path: ${JSON.stringify(path)}${body} })`
+      const result = await callTool(API_TOKEN, 'execute', { code })
+      expect(result.result?.isError).toBe(true)
+      expect(toolText(result)).toContain(ACCOUNTLESS_ANALYTICS_SQL_HINT)
+      expect(sent).toBe(false)
+    }
+  )
+
   it('still sends a text model named in the body, with the body intact', async () => {
     let forwarded: unknown
     server.use(

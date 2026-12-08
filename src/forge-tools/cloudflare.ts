@@ -4,6 +4,8 @@ import type { Tool } from '../generated/forge-mcp/_/tool'
 import { ANALYTICS_SQL_BINDING, isAnalyticsSqlQueryTemplate } from '../analytics-sql'
 import {
   ACCOUNT_OR_ZONE_ID_DESCRIPTION,
+  ANALYTICS_SQL_GET_BINDINGS_DESCRIPTION,
+  ANALYTICS_SQL_POST_BINDINGS_DESCRIPTION,
   FORGE_ACCOUNT_ID_DESCRIPTION,
   PERMISSIONS_EXTENSION
 } from './policy'
@@ -26,9 +28,13 @@ const OPTIONAL_PATH_PARAMS: Readonly<Record<string, string>> = {
  *   `account_or_zone` its two values (cloudflare/forge#59);
  *   `path.account_or_zone_id` is optional here like `path.account_id`, since
  *   the server fills in the session's account for `accounts`.
+ * - The Analytics SQL query tools are marked read-only and idempotent, take
+ *   `query.param_*` placeholder bindings (which `plan.ts` adds to the URL),
+ *   and list their output schema variants as `anyOf`.
  *
  * When that leaves no path parameter required, `path` itself is optional.
- * The tool's operation is kept, so calls build the same requests.
+ * The tool's operation is kept, so calls build the same requests, except
+ * that Analytics SQL bindings are added to the URL.
  */
 export function cloudflareTool(tool: Tool): Tool {
   if (isAnalyticsSqlQueryTemplate(operation(tool).path)) {
@@ -85,8 +91,8 @@ function analyticsSqlTool(tool: Tool): Tool {
           additionalProperties: false,
           ...(query && typeof query === 'object' && !Array.isArray(query) && query),
           description: get
-            ? 'Use param_<name> or param_<number> to bind a placeholder, e.g. param_status for $status or param_1 for $1.'
-            : 'For raw SQL only: use param_<name> or param_<number> to bind a placeholder. For a JSON body, use body.params instead.',
+            ? ANALYTICS_SQL_GET_BINDINGS_DESCRIPTION
+            : ANALYTICS_SQL_POST_BINDINGS_DESCRIPTION,
           patternProperties: {
             [ANALYTICS_SQL_BINDING.source]: { type: ['string', 'number', 'boolean'] }
           }

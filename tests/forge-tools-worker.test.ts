@@ -493,8 +493,10 @@ describe('generated direct tools (?codemode=false)', () => {
   describe('Analytics SQL', () => {
     const sql =
       "SELECT timestamp FROM events.httpRequests WHERE timestamp >= NOW() - INTERVAL '1' HOUR"
+    const data = { data: [], rows: 0 }
+    const SQL_URL = `${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`
 
-    it('advertises query POSTs as read-only and forwards named bindings on the account GET', async () => {
+    it('advertises query POSTs as read-only', async () => {
       const tools = await listForgeTools(ACCOUNT_TOKEN)
       expect(
         tools.find((tool) => tool.name === 'analytics_sql_accounts_post')?.annotations
@@ -503,41 +505,35 @@ describe('generated direct tools (?codemode=false)', () => {
         idempotentHint: true,
         destructiveHint: false
       })
+    })
 
-      const query = `${sql} AND accountTag = $account AND clientRequestHttpHost = $host LIMIT 10`
+    it('forwards named bindings on the account GET', async () => {
+      const query = `${sql} AND clientRequestHttpHost = $host LIMIT 10`
       const host = 'a+b & c'
-      const data = { data: [], rows: 0 }
+      let params: Record<string, string> | undefined
       server.use(
-        http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, ({ request }) => {
-          expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
-            query,
-            param_account: ACCOUNT_ID,
-            param_host: host
-          })
+        http.get(SQL_URL, ({ request }) => {
+          params = Object.fromEntries(new URL(request.url).searchParams)
           return HttpResponse.json(data)
         })
       )
 
       const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_get', {
-        query: { query, param_account: ACCOUNT_ID, param_host: host }
+        query: { query, param_host: host }
       })
 
       expect(JSON.parse(toolText(result))).toEqual(data)
+      expect(params).toEqual({ query, param_host: host })
     })
 
     it('fills in the session account for introspection and forwards its options', async () => {
       const catalogue = { datasets: [{ name: 'events.httpRequests', columns: [] }] }
+      let params: Record<string, string> | undefined
       server.use(
-        http.get(
-          `${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql/introspection`,
-          ({ request }) => {
-            expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
-              dataset_name: 'events.httpRequests',
-              include_columns: 'true'
-            })
-            return HttpResponse.json(catalogue)
-          }
-        )
+        http.get(`${SQL_URL}/introspection`, ({ request }) => {
+          params = Object.fromEntries(new URL(request.url).searchParams)
+          return HttpResponse.json(catalogue)
+        })
       )
 
       const result = await callForgeTool(
@@ -550,17 +546,18 @@ describe('generated direct tools (?codemode=false)', () => {
 
       expect(result.result?.isError).toBeFalsy()
       expect(JSON.parse(toolText(result))).toEqual(catalogue)
+      expect(params).toEqual({ dataset_name: 'events.httpRequests', include_columns: 'true' })
     })
 
     it('fills in the session account for a JSON query POST and forwards the body', async () => {
       const body = {
-        query: `${sql} AND accountTag = $account LIMIT 10`,
-        params: { account: ACCOUNT_ID }
+        query: `${sql} AND edgeResponseStatus = $status LIMIT 10`,
+        params: { status: 404 }
       }
-      const data = { data: [], rows: 0 }
+      let sent: unknown
       server.use(
-        http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, async ({ request }) => {
-          expect(await request.json()).toEqual(body)
+        http.post(SQL_URL, async ({ request }) => {
+          sent = await request.json()
           return HttpResponse.json(data)
         })
       )
@@ -569,16 +566,19 @@ describe('generated direct tools (?codemode=false)', () => {
 
       expect(result.result?.isError).toBeFalsy()
       expect(JSON.parse(toolText(result))).toEqual(data)
+      expect(sent).toEqual(body)
     })
 
     it('sends a raw account query with positional bindings', async () => {
       const body = `${sql} AND edgeResponseStatus = $1 LIMIT 10`
-      const data = { data: [], rows: 0 }
+      let sent: { type: string | null; params: Record<string, string>; text: string } | undefined
       server.use(
-        http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, async ({ request }) => {
-          expect(request.headers.get('content-type')).toBe('text/plain')
-          expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({ param_1: '404' })
-          expect(await request.text()).toBe(body)
+        http.post(SQL_URL, async ({ request }) => {
+          sent = {
+            type: request.headers.get('content-type'),
+            params: Object.fromEntries(new URL(request.url).searchParams),
+            text: await request.text()
+          }
           return HttpResponse.json(data)
         })
       )
@@ -589,12 +589,13 @@ describe('generated direct tools (?codemode=false)', () => {
       })
 
       expect(JSON.parse(toolText(result))).toEqual(data)
+      expect(sent).toEqual({ type: 'text/plain', params: { param_1: '404' }, text: body })
     })
 
     it('rejects URL bindings with JSON bodies', async () => {
       const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_post', {
-        body: { query: `${sql} AND accountTag = $account LIMIT 10` },
-        query: { param_account: ACCOUNT_ID }
+        body: { query: `${sql} AND edgeResponseStatus = $status LIMIT 10` },
+        query: { param_status: 404 }
       })
 
       expect(result.result?.isError).toBe(true)
@@ -607,7 +608,9 @@ describe('generated direct tools (?codemode=false)', () => {
       })
 
       expect(result.result?.isError).toBe(true)
-      expect(toolText(result)).toContain('Invalid arguments')
+      expect(toolText(result)).toContain(
+        '#/query: Property "account" does not match additional properties schema.'
+      )
     })
 
     it('says where a top-level URL binding goes', async () => {
@@ -782,9 +785,10 @@ describe('generated direct tools (?codemode=false)', () => {
           rows: 1,
           statistics: { elapsed_ms: 1, rows_read: 42, bytes_read: 128 }
         }
+        let sent: unknown
         server.use(
           http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, async ({ request }) => {
-            expect(await request.json()).toEqual(body)
+            sent = await request.json()
             return HttpResponse.json(rows)
           })
         )
@@ -794,6 +798,7 @@ describe('generated direct tools (?codemode=false)', () => {
         if (!schema) throw new Error('SQL output schema not listed')
         const result = await callModern(name, { body })
         expect(result.result?.structuredContent).toEqual(rows)
+        expect(sent).toEqual(body)
         const validated = await fromJsonSchema(schema)['~standard'].validate(rows)
         expect(validated.issues).toBeUndefined()
       })
