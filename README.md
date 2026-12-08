@@ -188,7 +188,7 @@ The proxy does not substitute the MCP credential for a missing or unusable uploa
 
 ### Analytics SQL API
 
-Use the [Analytics SQL API](https://developers.cloudflare.com/analytics/sql-api/) to run read-only `SELECT` queries. The account-scoped routes are scoped to the account in the path, so queries need no `accountTag` predicate; the API marks them alpha. In Code Mode, discover datasets and columns with `GET /accounts/{account_id}/analytics/sql/introspection` (`dataset_name`, `include_columns`), then send a JSON query with `POST /accounts/{account_id}/analytics/sql`:
+Use the [Analytics SQL API](https://developers.cloudflare.com/analytics/sql-api/) to run read-only `SELECT` queries. Queries are scoped to the account in the path, so they need no `accountTag` predicate; the API marks these routes alpha. In Code Mode, discover datasets and columns with `GET /accounts/{account_id}/analytics/sql/introspection` (`dataset_name`, `include_columns`), then send a JSON query with `POST /accounts/{account_id}/analytics/sql`:
 
 ```javascript
 execute({
@@ -204,7 +204,7 @@ execute({
 });
 ```
 
-In direct mode, use `analytics_sql_accounts_introspection_get`, `analytics_sql_accounts_post` and `analytics_sql_accounts_get`. Each fills in the session's account when it has exactly one. For `analytics_sql_accounts_get` or a raw-text `analytics_sql_accounts_post`, put URL bindings such as `param_status` or `param_1` inside the `query` argument. JSON requests use `body.params` instead. The account-less routes (`/analytics/sql` and `/analytics/sql/introspection`; tools `sql_query`, `analytics_sql_get` and `sql_datasets`) still work but are being deprecated in favor of the account-scoped routes. Account queries and dataset discovery require **Account Analytics Read**; individual datasets or fields may require additional permissions.
+In direct mode, use `analytics_sql_accounts_introspection_get`, `analytics_sql_accounts_post` and `analytics_sql_accounts_get`. Each fills in the session's account when it has exactly one. For `analytics_sql_accounts_get` or a raw-text `analytics_sql_accounts_post`, put URL bindings such as `param_status` or `param_1` inside the `query` argument. JSON requests use `body.params` instead. Queries and dataset discovery require **Account Analytics Read**; individual datasets or fields may require additional permissions.
 
 ### GraphQL Analytics API
 
