@@ -1,7 +1,12 @@
 import { env, exports } from 'cloudflare:workers'
 import { http, HttpResponse } from 'msw'
 import { afterEach, describe, expect, it } from 'vitest'
-import { policyRefusalHint, subscriptionCreate, subscriptionFromBody } from '../src/policy-guards'
+import {
+  ACCOUNTLESS_ANALYTICS_SQL_HINT,
+  policyRefusalHint,
+  subscriptionCreate,
+  subscriptionFromBody
+} from '../src/policy-guards'
 import { API_BASE, cfAccountsSuccess, cfSuccess } from './helpers/cloudflare-api'
 import { clearKv } from './helpers/kv'
 import { MCP_URL, callTool, modernMcpRequest, parseMcpResult, toolText } from './helpers/mcp'
@@ -193,6 +198,23 @@ describe('policyRefusalHint', () => {
     ['POST', `${ACCOUNT}/ai/run/@cf/openai/whisper`],
     ['POST', `${ACCOUNT}/ai/run/@cf/deepgram/nova-3`]
   ])('allows %s %s', async (method, path) => {
+    expect(await policyRefusalHint(apiRequest(method, path))).toBeUndefined()
+  })
+
+  it.each([
+    ['GET', '/client/v4/analytics/sql'],
+    ['POST', '/client/v4/analytics/sql'],
+    ['GET', '/client/v4/analytics/sql/introspection'],
+    ['GET', '/client/v4/analytics/sql/introspection/']
+  ])('refuses the account-less Analytics SQL route %s %s', async (method, path) => {
+    expect(await policyRefusalHint(apiRequest(method, path))).toBe(ACCOUNTLESS_ANALYTICS_SQL_HINT)
+  })
+
+  it.each([
+    ['GET', `${ACCOUNT}/analytics/sql/introspection`],
+    ['POST', `${ACCOUNT}/analytics/sql`],
+    ['POST', `${ACCOUNT}/analytics_engine/sql`]
+  ])('allows the account-scoped SQL route %s %s', async (method, path) => {
     expect(await policyRefusalHint(apiRequest(method, path))).toBeUndefined()
   })
 

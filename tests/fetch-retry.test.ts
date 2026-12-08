@@ -156,17 +156,17 @@ describe('fetchWithRetry', () => {
   })
 
   it('logs the caller and path without logging query values on 429s', async () => {
-    respondInSequence('https://api.example.com/analytics/sql', 429, 200)
+    respondInSequence('https://api.example.com/accounts/abc/analytics/sql', 429, 200)
 
     const result = await fetchWithRetry(
-      new Request('https://api.example.com/analytics/sql?param_host=private.example'),
+      new Request('https://api.example.com/accounts/abc/analytics/sql?param_host=private.example'),
       undefined,
       { maxRetries: 1, baseDelayMs: 1, jitter: false, caller: 'forge_tool_call' }
     )
 
     expect(result.status).toBe(200)
     expect(warnSpy).toHaveBeenCalledWith(
-      'fetchWithRetry: 429 caller=forge_tool_call url=https://api.example.com/analytics/sql on attempt 1/2, retrying in 1ms'
+      'fetchWithRetry: 429 caller=forge_tool_call url=https://api.example.com/accounts/abc/analytics/sql on attempt 1/2, retrying in 1ms'
     )
   })
 

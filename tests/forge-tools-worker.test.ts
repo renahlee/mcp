@@ -496,13 +496,13 @@ describe('generated direct tools (?codemode=false)', () => {
 
     it('advertises query POSTs as read-only and forwards named bindings on the account GET', async () => {
       const tools = await listForgeTools(ACCOUNT_TOKEN)
-      for (const name of ['sql_query', 'analytics_sql_accounts_post']) {
-        expect(tools.find((tool) => tool.name === name)?.annotations).toMatchObject({
-          readOnlyHint: true,
-          idempotentHint: true,
-          destructiveHint: false
-        })
-      }
+      expect(
+        tools.find((tool) => tool.name === 'analytics_sql_accounts_post')?.annotations
+      ).toMatchObject({
+        readOnlyHint: true,
+        idempotentHint: true,
+        destructiveHint: false
+      })
 
       const query = `${sql} AND accountTag = $account AND clientRequestHttpHost = $host LIMIT 10`
       const host = 'a+b & c'
@@ -571,22 +571,6 @@ describe('generated direct tools (?codemode=false)', () => {
       expect(JSON.parse(toolText(result))).toEqual(data)
     })
 
-    it('forwards account_tag on the account-less introspection route', async () => {
-      const catalogue = { datasets: [{ name: 'events.httpRequests' }] }
-      server.use(
-        http.get(`${API_BASE}/analytics/sql/introspection`, ({ request }) => {
-          expect(new URL(request.url).searchParams.get('account_tag')).toBe(ACCOUNT_ID)
-          return HttpResponse.json(catalogue)
-        })
-      )
-
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'sql_datasets', {
-        query: { account_tag: ACCOUNT_ID }
-      })
-
-      expect(JSON.parse(toolText(result))).toEqual(catalogue)
-    })
-
     it('sends a raw account query with positional bindings and returns TSV unchanged', async () => {
       const body = `${sql} AND edgeResponseStatus = $1 LIMIT 10 FORMAT TSV`
       const rows = '2026-11-18 10:00:00\n2026-11-18 10:00:01\n'
@@ -610,7 +594,7 @@ describe('generated direct tools (?codemode=false)', () => {
     })
 
     it('rejects URL bindings with JSON bodies', async () => {
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'sql_query', {
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_post', {
         body: { query: `${sql} AND accountTag = $account LIMIT 10` },
         query: { param_account: ACCOUNT_ID }
       })
@@ -636,6 +620,20 @@ describe('generated direct tools (?codemode=false)', () => {
 
       expect(result.result?.isError).toBe(true)
       expect(toolText(result)).toContain('param_1 goes in query: { "query": { "param_1": … } }.')
+    })
+
+    it('lists only the account-scoped SQL tools', async () => {
+      const names = (await listForgeTools(ACCOUNT_TOKEN)).map((tool) => tool.name)
+      for (const name of ['analytics_sql_get', 'sql_query', 'sql_datasets']) {
+        expect(names).not.toContain(name)
+      }
+      expect(names).toEqual(
+        expect.arrayContaining([
+          'analytics_sql_accounts_get',
+          'analytics_sql_accounts_post',
+          'analytics_sql_accounts_introspection_get'
+        ])
+      )
     })
   })
 

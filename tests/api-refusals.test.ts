@@ -64,9 +64,6 @@ beforeEach(async () => {
           parameters: [{ name: 'account_id', in: 'path', required: true }]
         }
       },
-      '/analytics/sql': {
-        post: { summary: 'Query Analytics SQL', 'x-api-token-group': ['Account Analytics Read'] }
-      },
       '/accounts/{account_id}/analytics/sql': {
         post: {
           summary: 'Query Analytics SQL for an account',
@@ -240,7 +237,6 @@ describe('execute explains a refused request', () => {
 
 describe('execute replays Analytics SQL reads after OAuth step-up', () => {
   it.each([
-    ['/analytics/sql', true],
     [`/accounts/${ACCOUNT_ID}/analytics/sql`, true],
     [`/accounts/${ACCOUNT_ID}/analytics/sql/other`, false]
   ] as const)('classifies a successful POST to %s for replay', async (path, replaySafe) => {
@@ -290,7 +286,7 @@ describe('execute replays Analytics SQL reads after OAuth step-up', () => {
 })
 
 describe('execute steps up for an Analytics SQL query refused for a missing scope', () => {
-  it.each(['/analytics/sql', `/accounts/${ACCOUNT_ID}/analytics/sql`])(
+  it.each([`/accounts/${ACCOUNT_ID}/analytics/sql`])(
     'challenges for account-analytics.read after POST %s returns 403',
     async (path) => {
       const token = await connectWithOAuth(['user:read', 'account:read'])
