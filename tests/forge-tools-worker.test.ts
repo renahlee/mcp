@@ -494,7 +494,7 @@ describe('generated direct tools (?codemode=false)', () => {
     const sql =
       "SELECT timestamp FROM events.httpRequests WHERE timestamp >= NOW() - INTERVAL '1' HOUR"
 
-    it('advertises query POSTs as read-only and forwards named bindings on GET', async () => {
+    it('advertises query POSTs as read-only and forwards named bindings on the account GET', async () => {
       const tools = await listForgeTools(ACCOUNT_TOKEN)
       for (const name of ['sql_query', 'analytics_sql_accounts_post']) {
         expect(tools.find((tool) => tool.name === name)?.annotations).toMatchObject({
@@ -508,7 +508,7 @@ describe('generated direct tools (?codemode=false)', () => {
       const host = 'a+b & c'
       const data = { data: [], rows: 0 }
       server.use(
-        http.get(`${API_BASE}/analytics/sql`, ({ request }) => {
+        http.get(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, ({ request }) => {
           expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
             query,
             param_account: ACCOUNT_ID,
@@ -518,11 +518,73 @@ describe('generated direct tools (?codemode=false)', () => {
         })
       )
 
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_get', {
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_get', {
         query: { query, param_account: ACCOUNT_ID, param_host: host }
       })
 
       expect(JSON.parse(toolText(result))).toEqual(data)
+    })
+
+    it('fills in the session account for introspection and forwards its options', async () => {
+      const catalogue = { datasets: [{ name: 'events.httpRequests', columns: [] }] }
+      server.use(
+        http.get(
+          `${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql/introspection`,
+          ({ request }) => {
+            expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+              dataset_name: 'events.httpRequests',
+              include_columns: 'true'
+            })
+            return HttpResponse.json(catalogue)
+          }
+        )
+      )
+
+      const result = await callForgeTool(
+        ACCOUNT_TOKEN,
+        'analytics_sql_accounts_introspection_get',
+        {
+          query: { dataset_name: 'events.httpRequests', include_columns: true }
+        }
+      )
+
+      expect(result.result?.isError).toBeFalsy()
+      expect(JSON.parse(toolText(result))).toEqual(catalogue)
+    })
+
+    it('fills in the session account for a JSON query POST and forwards the body', async () => {
+      const body = {
+        query: `${sql} AND accountTag = $account LIMIT 10`,
+        params: { account: ACCOUNT_ID }
+      }
+      const data = { data: [], rows: 0 }
+      server.use(
+        http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, async ({ request }) => {
+          expect(await request.json()).toEqual(body)
+          return HttpResponse.json(data)
+        })
+      )
+
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_post', { body })
+
+      expect(result.result?.isError).toBeFalsy()
+      expect(JSON.parse(toolText(result))).toEqual(data)
+    })
+
+    it('forwards account_tag on the account-less introspection route', async () => {
+      const catalogue = { datasets: [{ name: 'events.httpRequests' }] }
+      server.use(
+        http.get(`${API_BASE}/analytics/sql/introspection`, ({ request }) => {
+          expect(new URL(request.url).searchParams.get('account_tag')).toBe(ACCOUNT_ID)
+          return HttpResponse.json(catalogue)
+        })
+      )
+
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'sql_datasets', {
+        query: { account_tag: ACCOUNT_ID }
+      })
+
+      expect(JSON.parse(toolText(result))).toEqual(catalogue)
     })
 
     it('sends a raw account query with positional bindings and returns TSV unchanged', async () => {
@@ -558,8 +620,8 @@ describe('generated direct tools (?codemode=false)', () => {
     })
 
     it('rejects unknown GET parameters rather than silently dropping them', async () => {
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_get', {
-        query: { query: sql, account_tag: ACCOUNT_ID }
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_get', {
+        query: { query: sql, account: ACCOUNT_ID }
       })
 
       expect(result.result?.isError).toBe(true)
@@ -728,14 +790,12 @@ describe('generated direct tools (?codemode=false)', () => {
         ['application/x-ndjson', ' FORMAT JSONEachRow', '{"requests":42}\n'],
         ['text/tab-separated-values', ' FORMAT TSV', '42\n']
       ] as const)('conforms to the listed SQL output schema for %s', async (type, format, rows) => {
-        const name = 'sql_query'
+        const name = 'analytics_sql_accounts_post'
         const body = {
-          query: `SELECT COUNT(*) AS requests FROM events.httpRequests${format}`,
-          scope: { accountTag: ACCOUNT_ID },
-          time_range: { start: '2026-11-18T10:00:00Z' }
+          query: `SELECT COUNT(*) AS requests FROM events.httpRequests${format}`
         }
         server.use(
-          http.post(`${API_BASE}/analytics/sql`, async ({ request }) => {
+          http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, async ({ request }) => {
             expect(await request.json()).toEqual(body)
             return new HttpResponse(typeof rows === 'string' ? rows : JSON.stringify(rows), {
               headers: { 'content-type': type }
