@@ -108,8 +108,7 @@ export async function fetchWithRetry(
   options?: RetryOptions
 ): Promise<Response> {
   const opts = { ...DEFAULT_OPTIONS, ...options }
-  // Query parameters can contain SQL text, filter values and other customer data.
-  const logUrl = (typeof input === 'string' ? input : input.url).replace(/[?#].*/s, '')
+  const url = typeof input === 'string' ? input : input.url
   const caller = options?.caller ? ` caller=${options.caller}` : ''
   // An aborted request is never retried, and a wait between attempts ends when it aborts: the
   // caller's deadline or cancel holds, rather than a backoff that every retry fails at once.
@@ -159,7 +158,7 @@ export async function fetchWithRetry(
       }
       if (!opts.retryRateLimited) {
         console.warn(
-          `fetchWithRetry: 429${caller} url=${logUrl}, not retried here${rateLimitHints(response.headers)}`
+          `fetchWithRetry: 429${caller} url=${url}, not retried here${rateLimitHints(response.headers)}`
         )
         return response
       }
@@ -173,13 +172,13 @@ export async function fetchWithRetry(
         if (delay === undefined) {
           // Retrying before the server said to would only spend the same quota on another 429.
           console.warn(
-            `fetchWithRetry: 429${caller} url=${logUrl} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
+            `fetchWithRetry: 429${caller} url=${url} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
               `not retrying: the server asks for ${Math.ceil((serverDelay ?? 0) / 1000)}s${hints}`
           )
           return response
         }
         console.warn(
-          `fetchWithRetry: 429${caller} url=${logUrl} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
+          `fetchWithRetry: 429${caller} url=${url} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
             `retrying in ${Math.round(delay)}ms${hints}`
         )
         try {
@@ -198,8 +197,7 @@ export async function fetchWithRetry(
       // Even after a 429: this attempt is a new request, and it may have reached the server.
       if (!opts.retryNetworkErrors) {
         console.warn(
-          `fetchWithRetry: network error${caller} url=${logUrl} ` +
-            `error=${error instanceof Error ? error.name : typeof error}, not retried: the request may have been received`
+          `fetchWithRetry: network error${caller} url=${url}, not retried: the request may have been received: ${error instanceof Error ? error.message : String(error)}`
         )
         throw error
       }
@@ -207,9 +205,8 @@ export async function fetchWithRetry(
       if (attempt < opts.maxRetries) {
         const delay = computeRetryDelay(attempt, opts)
         console.warn(
-          `fetchWithRetry: network error${caller} url=${logUrl} ` +
-            `error=${error instanceof Error ? error.name : typeof error} ` +
-            `on attempt ${attempt + 1}/${opts.maxRetries + 1}, retrying in ${Math.round(delay)}ms`
+          `fetchWithRetry: network error${caller} url=${url} on attempt ${attempt + 1}/${opts.maxRetries + 1}, ` +
+            `retrying in ${Math.round(delay)}ms: ${error instanceof Error ? error.message : String(error)}`
         )
         await sleep(delay, signal)
       }
@@ -220,17 +217,15 @@ export async function fetchWithRetry(
     console.error(
       // With the rate-limit headers: a caller that never retries, such as the identity
       // probe, logs no other line that shows what wait the API gave.
-      `fetchWithRetry: failed${caller} url=${logUrl} after ${opts.maxRetries + 1} attempts with status ${lastResponse.status}` +
+      `fetchWithRetry: failed${caller} url=${url} after ${opts.maxRetries + 1} attempts with status ${lastResponse.status}` +
         rateLimitHints(lastResponse.headers)
     )
     return lastResponse
   }
 
-  // Fetch exception messages can include the original, unredacted URL, so log only the
-  // error's name (TimeoutError, AbortError, TypeError) and return the error to the caller.
   console.error(
-    `fetchWithRetry: failed${caller} url=${logUrl} after ${opts.maxRetries + 1} attempts ` +
-      `error=${lastError instanceof Error ? lastError.name : typeof lastError}`
+    `fetchWithRetry: failed${caller} url=${url} after ${opts.maxRetries + 1} attempts`,
+    lastError
   )
   throw lastError
 }

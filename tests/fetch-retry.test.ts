@@ -155,18 +155,19 @@ describe('fetchWithRetry', () => {
     expect(api.calls()).toBe(1)
   })
 
-  it('logs the caller and path without logging query values on 429s', async () => {
-    respondInSequence('https://api.example.com/accounts/abc/analytics/sql', 429, 200)
+  it('logs caller and url when retrying 429s', async () => {
+    respondInSequence('https://api.example.com/accounts', 429, 200)
 
-    const result = await fetchWithRetry(
-      new Request('https://api.example.com/accounts/abc/analytics/sql?param_host=private.example'),
-      undefined,
-      { maxRetries: 1, baseDelayMs: 1, jitter: false, caller: 'forge_tool_call' }
-    )
+    const result = await fetchWithRetry('https://api.example.com/accounts', undefined, {
+      maxRetries: 1,
+      baseDelayMs: 1,
+      jitter: false,
+      caller: 'oauth_callback_identity_probe'
+    })
 
     expect(result.status).toBe(200)
     expect(warnSpy).toHaveBeenCalledWith(
-      'fetchWithRetry: 429 caller=forge_tool_call url=https://api.example.com/accounts/abc/analytics/sql on attempt 1/2, retrying in 1ms'
+      'fetchWithRetry: 429 caller=oauth_callback_identity_probe url=https://api.example.com/accounts on attempt 1/2, retrying in 1ms'
     )
   })
 
@@ -253,40 +254,30 @@ describe('fetchWithRetry', () => {
     expect(api.calls()).toBe(3)
   })
 
-  it('names a network error on retry without logging its query', async () => {
-    const api = respondInSequence('https://api.example.com/accounts', 'network', 200)
+  it('retries on network errors and succeeds', async () => {
+    const api = respondInSequence(TEST_URL, 'network', 200)
 
-    const result = await fetchWithRetry(
-      'https://api.example.com/accounts?filter=private',
-      undefined,
-      {
-        maxRetries: 3,
-        baseDelayMs: 10,
-        jitter: false
-      }
-    )
+    const result = await fetchWithRetry(TEST_URL, undefined, {
+      maxRetries: 3,
+      baseDelayMs: 10,
+      jitter: false
+    })
 
     expect(result.status).toBe(200)
     expect(api.calls()).toBe(2)
-    expect(warnSpy).toHaveBeenCalledWith(
-      'fetchWithRetry: network error url=https://api.example.com/accounts error=TypeError on attempt 1/4, retrying in 10ms'
-    )
   })
 
-  it('names a network error after exhausting retries without logging its query or message', async () => {
+  it('logs an error after exhausting network retries', async () => {
     respondInSequence('https://api.example.com/accounts', 'network')
 
-    const failure = await fetchWithRetry(
-      'https://api.example.com/accounts?filter=private',
-      undefined,
-      {
-        maxRetries: 0
-      }
-    ).catch((error: unknown) => error)
+    const failure = await fetchWithRetry('https://api.example.com/accounts', undefined, {
+      maxRetries: 0
+    }).catch((error: unknown) => error)
 
     expect(failure).toBeInstanceOf(TypeError)
     expect(errorSpy).toHaveBeenCalledWith(
-      'fetchWithRetry: failed url=https://api.example.com/accounts after 1 attempts error=TypeError'
+      'fetchWithRetry: failed url=https://api.example.com/accounts after 1 attempts',
+      failure
     )
   })
 

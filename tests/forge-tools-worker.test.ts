@@ -571,17 +571,15 @@ describe('generated direct tools (?codemode=false)', () => {
       expect(JSON.parse(toolText(result))).toEqual(data)
     })
 
-    it('sends a raw account query with positional bindings and returns TSV unchanged', async () => {
-      const body = `${sql} AND edgeResponseStatus = $1 LIMIT 10 FORMAT TSV`
-      const rows = '2026-11-18 10:00:00\n2026-11-18 10:00:01\n'
+    it('sends a raw account query with positional bindings', async () => {
+      const body = `${sql} AND edgeResponseStatus = $1 LIMIT 10`
+      const data = { data: [], rows: 0 }
       server.use(
         http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, async ({ request }) => {
           expect(request.headers.get('content-type')).toBe('text/plain')
           expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({ param_1: '404' })
           expect(await request.text()).toBe(body)
-          return new HttpResponse(rows, {
-            headers: { 'content-type': 'text/tab-separated-values' }
-          })
+          return HttpResponse.json(data)
         })
       )
 
@@ -590,7 +588,7 @@ describe('generated direct tools (?codemode=false)', () => {
         query: { param_1: 404 }
       })
 
-      expect(result.result?.content).toEqual([{ type: 'text', text: rows }])
+      expect(JSON.parse(toolText(result))).toEqual(data)
     })
 
     it('rejects URL bindings with JSON bodies', async () => {
@@ -775,29 +773,19 @@ describe('generated direct tools (?codemode=false)', () => {
         expect(JSON.stringify(tool.outputSchema)).toContain('"result"')
       })
 
-      it.each([
-        [
-          'application/json',
-          '',
-          {
-            data: [{ requests: 42 }],
-            rows: 1,
-            statistics: { elapsed_ms: 1, rows_read: 42, bytes_read: 128 }
-          }
-        ],
-        ['application/x-ndjson', ' FORMAT JSONEachRow', '{"requests":42}\n'],
-        ['text/tab-separated-values', ' FORMAT TSV', '42\n']
-      ] as const)('conforms to the listed SQL output schema for %s', async (type, format, rows) => {
+      it('conforms to the listed SQL output schema', async () => {
         const name = 'analytics_sql_accounts_post'
-        const body = {
-          query: `SELECT COUNT(*) AS requests FROM events.httpRequests${format}`
+        const body = { query: 'SELECT COUNT(*) AS requests FROM events.httpRequests' }
+        // Matches both the { data, rows } and the statistics variant, which a strict oneOf refuses.
+        const rows = {
+          data: [{ requests: 42 }],
+          rows: 1,
+          statistics: { elapsed_ms: 1, rows_read: 42, bytes_read: 128 }
         }
         server.use(
           http.post(`${API_BASE}/accounts/${ACCOUNT_ID}/analytics/sql`, async ({ request }) => {
             expect(await request.json()).toEqual(body)
-            return new HttpResponse(typeof rows === 'string' ? rows : JSON.stringify(rows), {
-              headers: { 'content-type': type }
-            })
+            return HttpResponse.json(rows)
           })
         )
         const schema = (await listModern(OUTPUT_URL)).find(

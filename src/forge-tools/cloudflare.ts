@@ -67,7 +67,7 @@ export function cloudflareTool(tool: Tool): Tool {
   return { ...tool, inputSchema }
 }
 
-/** Analytics SQL binds placeholders through URL keys and can return rows as JSON or text. */
+/** Analytics SQL binds placeholders through URL keys. */
 function analyticsSqlTool(tool: Tool): Tool {
   const get = operation(tool).method === 'GET'
   const properties = tool.inputSchema.properties
@@ -102,10 +102,9 @@ function sqlOutputSchema(schema: Tool['outputSchema']): Tool['outputSchema'] {
     return schema
   }
   const { oneOf, ...root } = schema
-  const variants: ReadonlyArray<unknown> = oneOf
   // The generated JSON variants overlap: a response with statistics also matches { data, rows }.
   // The root keeps $defs, so the variants' local references still resolve.
-  return { ...root, anyOf: [...variants, { type: 'string' }] }
+  return { ...root, anyOf: oneOf }
 }
 
 /** The `path` argument of a generated tool: an object of its path parameters. */
