@@ -13,8 +13,8 @@ const ACCOUNT_AI_PATH = /^\/client\/v4\/accounts\/[^/]+\/ai(\/|$)/i
  * The account-less Analytics SQL routes (`/analytics/sql` and its introspection). They are being
  * deprecated in favor of the account-scoped `/accounts/{account_id}/analytics/sql` routes, which
  * need no `accountTag` predicate, so this server neither lists nor sends them. Once the spec drops
- * these routes, the generator filter in `scripts/generate-tools.ts` is a no-op and can go; this
- * guard can go with it once the API no longer serves them.
+ * these routes, `omitDeprecatedSQLAPIPaths` in `scripts/generate-tools.ts` is a no-op and can go;
+ * this guard can go with it once the API no longer serves them.
  */
 const ACCOUNTLESS_ANALYTICS_SQL_PATH = /^\/client\/v4\/analytics\/sql(\/introspection)?\/?$/i
 

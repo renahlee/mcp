@@ -507,9 +507,8 @@ describe('generated direct tools (?codemode=false)', () => {
       })
     })
 
-    it('forwards named bindings on the account GET', async () => {
-      const query = `${sql} AND clientRequestHttpHost = $host LIMIT 10`
-      const host = 'a+b & c'
+    it('forwards the query on the account GET', async () => {
+      const query = `${sql} LIMIT 10`
       let params: Record<string, string> | undefined
       server.use(
         http.get(SQL_URL, ({ request }) => {
@@ -519,11 +518,11 @@ describe('generated direct tools (?codemode=false)', () => {
       )
 
       const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_get', {
-        query: { query, param_host: host }
+        query: { query }
       })
 
       expect(JSON.parse(toolText(result))).toEqual(data)
-      expect(params).toEqual({ query, param_host: host })
+      expect(params).toEqual({ query })
     })
 
     it('fills in the session account for introspection and forwards its options', async () => {
@@ -569,8 +568,8 @@ describe('generated direct tools (?codemode=false)', () => {
       expect(sent).toEqual(body)
     })
 
-    it('sends a raw account query with positional bindings', async () => {
-      const body = `${sql} AND edgeResponseStatus = $1 LIMIT 10`
+    it('sends a raw account query as text/plain', async () => {
+      const body = `${sql} LIMIT 10`
       let sent: { type: string | null; params: Record<string, string>; text: string } | undefined
       server.use(
         http.post(SQL_URL, async ({ request }) => {
@@ -583,23 +582,21 @@ describe('generated direct tools (?codemode=false)', () => {
         })
       )
 
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_post', {
-        body,
-        query: { param_1: 404 }
-      })
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_post', { body })
 
       expect(JSON.parse(toolText(result))).toEqual(data)
-      expect(sent).toEqual({ type: 'text/plain', params: { param_1: '404' }, text: body })
+      expect(sent).toEqual({ type: 'text/plain', params: {}, text: body })
     })
 
-    it('rejects URL bindings with JSON bodies', async () => {
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_post', {
-        body: { query: `${sql} AND edgeResponseStatus = $status LIMIT 10` },
-        query: { param_status: 404 }
+    it('refuses URL bindings on the account GET', async () => {
+      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_get', {
+        query: { query: sql, param_status: 404 }
       })
 
       expect(result.result?.isError).toBe(true)
-      expect(toolText(result)).toContain('use body.params with JSON')
+      expect(toolText(result)).toContain(
+        '#/query: Property "param_status" does not match additional properties schema.'
+      )
     })
 
     it('rejects unknown GET parameters rather than silently dropping them', async () => {
@@ -611,16 +608,6 @@ describe('generated direct tools (?codemode=false)', () => {
       expect(toolText(result)).toContain(
         '#/query: Property "account" does not match additional properties schema.'
       )
-    })
-
-    it('says where a top-level URL binding goes', async () => {
-      const result = await callForgeTool(ACCOUNT_TOKEN, 'analytics_sql_accounts_post', {
-        body: `${sql} AND edgeResponseStatus = $1 LIMIT 10`,
-        param_1: 404
-      })
-
-      expect(result.result?.isError).toBe(true)
-      expect(toolText(result)).toContain('param_1 goes in query: { "query": { "param_1": … } }.')
     })
 
     it('lists only the account-scoped SQL tools', async () => {

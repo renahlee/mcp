@@ -12,6 +12,3 @@ export function isAnalyticsSqlQueryTemplate(path: string): boolean {
 
 /** Concrete API paths for the SELECT-only account-scoped query operations, relative to the API base. */
 export const ANALYTICS_SQL_QUERY_PATH = /^\/accounts\/[0-9a-f]{32}\/analytics\/sql\/?$/
-
-/** URL bindings for named ($name) or positional ($1) SQL placeholders. */
-export const ANALYTICS_SQL_BINDING = /^param_(?:[a-zA-Z_][a-zA-Z_0-9]*|[0-9]+)$/

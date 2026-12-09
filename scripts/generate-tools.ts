@@ -111,7 +111,7 @@ try {
   }
   const rawSpec = JSON.parse(text) as Record<string, unknown>
   inheritAccountOrZonePermissions(rawSpec)
-  dropAccountlessAnalyticsSql(rawSpec)
+  omitDeprecatedSQLAPIPaths(rawSpec)
 
   // Forge reads only its native x-forge-* extensions; the spec also has the Fern ones.
   const normalized = join(tmp, 'openapi.normalized.json')
@@ -188,7 +188,7 @@ async function latestCommit(): Promise<string> {
  * predicate, so this server neither lists nor sends them. Once the spec drops
  * these routes this is a no-op and can go.
  */
-function dropAccountlessAnalyticsSql(spec: Record<string, unknown>): void {
+function omitDeprecatedSQLAPIPaths(spec: Record<string, unknown>): void {
   const accountlessPaths = ['/analytics/sql', '/analytics/sql/introspection']
   const paths = (spec.paths ?? {}) as Record<string, unknown>
   for (const path of accountlessPaths) delete paths[path]

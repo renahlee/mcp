@@ -1,11 +1,9 @@
 import type { JSONObject } from '@modelcontextprotocol/server'
 import { operation } from '../generated/forge-mcp/_/tool'
 import type { Tool } from '../generated/forge-mcp/_/tool'
-import { ANALYTICS_SQL_BINDING, isAnalyticsSqlQueryTemplate } from '../analytics-sql'
+import { isAnalyticsSqlQueryTemplate } from '../analytics-sql'
 import {
   ACCOUNT_OR_ZONE_ID_DESCRIPTION,
-  ANALYTICS_SQL_GET_BINDINGS_DESCRIPTION,
-  ANALYTICS_SQL_POST_BINDINGS_DESCRIPTION,
   FORGE_ACCOUNT_ID_DESCRIPTION,
   PERMISSIONS_EXTENSION
 } from './policy'
@@ -28,17 +26,15 @@ const OPTIONAL_PATH_PARAMS: Readonly<Record<string, string>> = {
  *   `account_or_zone` its two values (cloudflare/forge#59);
  *   `path.account_or_zone_id` is optional here like `path.account_id`, since
  *   the server fills in the session's account for `accounts`.
- * - The Analytics SQL query tools are marked read-only and idempotent, take
- *   `query.param_*` placeholder bindings (which `plan.ts` adds to the URL),
- *   and list their output schema variants as `anyOf`.
+ * - The Analytics SQL query tools are marked read-only and idempotent and
+ *   list their output schema variants as `anyOf`.
  *
  * When that leaves no path parameter required, `path` itself is optional.
- * The tool's operation is kept, so calls build the same requests, except
- * that Analytics SQL bindings are added to the URL.
+ * The tool's operation is kept, so calls build the same requests.
  */
 export function cloudflareTool(tool: Tool): Tool {
   if (isAnalyticsSqlQueryTemplate(operation(tool).path)) {
-    tool = analyticsSqlTool(tool)
+    markAnalyticsSqlTool(tool)
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Forge emits this shape for the generated path schema.
   const path = tool.inputSchema.properties?.path as PathSchema | undefined
@@ -73,44 +69,25 @@ export function cloudflareTool(tool: Tool): Tool {
   return { ...tool, inputSchema }
 }
 
-/** Analytics SQL binds placeholders through URL keys. */
-function analyticsSqlTool(tool: Tool): Tool {
-  const get = operation(tool).method === 'GET'
-  const properties = tool.inputSchema.properties
-  const query = properties?.query
-  return {
-    ...tool,
-    annotations: { ...tool.annotations, readOnlyHint: true, idempotentHint: true },
-    outputSchema: sqlOutputSchema(tool.outputSchema),
-    inputSchema: {
-      ...tool.inputSchema,
-      properties: {
-        ...properties,
-        query: {
-          type: 'object',
-          additionalProperties: false,
-          ...(query && typeof query === 'object' && !Array.isArray(query) && query),
-          description: get
-            ? ANALYTICS_SQL_GET_BINDINGS_DESCRIPTION
-            : ANALYTICS_SQL_POST_BINDINGS_DESCRIPTION,
-          patternProperties: {
-            [ANALYTICS_SQL_BINDING.source]: { type: ['string', 'number', 'boolean'] }
-          }
-        }
-      }
-    }
+/**
+ * Marks an Analytics SQL query tool read-only and idempotent and lists its output
+ * variants as `anyOf`. It changes the generated tool in place: each generated tool
+ * has its own `annotations` and `outputSchema` objects, and the response check
+ * reads `operation(tool).responses`, which this leaves alone.
+ */
+function markAnalyticsSqlTool(tool: Tool): void {
+  if (tool.annotations) {
+    tool.annotations.readOnlyHint = true
+    tool.annotations.idempotentHint = true
   }
-}
-
-function sqlOutputSchema(schema: Tool['outputSchema']): Tool['outputSchema'] {
+  const schema = tool.outputSchema
   // Every generated query tool's schema is a root oneOf; leave any other shape alone.
-  if (!Array.isArray(schema?.oneOf)) {
-    return schema
+  if (schema && Array.isArray(schema.oneOf)) {
+    // The generated JSON variants overlap: a response with statistics also matches { data, rows }.
+    // The root keeps $defs, so the variants' local references still resolve.
+    schema.anyOf = schema.oneOf
+    delete schema.oneOf
   }
-  const { oneOf, ...root } = schema
-  // The generated JSON variants overlap: a response with statistics also matches { data, rows }.
-  // The root keeps $defs, so the variants' local references still resolve.
-  return { ...root, anyOf: oneOf }
 }
 
 /** The `path` argument of a generated tool: an object of its path parameters. */
